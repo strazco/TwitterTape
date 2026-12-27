@@ -620,8 +620,8 @@ def serve(cfg, printer, state, config_path, jobs, page, panel):
     every = max(15, cfg.getint("poll_seconds"))
     health = Health(cfg["health"])
     updated = state.version and state.version != VERSION
-    if updated and state.cursor is not None:
-        state.save()                                      # say it only once
+    if state.version != VERSION and state.cursor is not None:
+        state.save()                                      # so an update is announced, and only once
     printer.print_slip(notice("SYSTEM WIRE", ("Updated to version %s. " % VERSION if updated else "")
                               + "Printer is on. Tap the button for what is "
                               "close to a trigger. Hold it to shut down."))

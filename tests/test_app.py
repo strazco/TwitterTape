@@ -148,6 +148,21 @@ class App(unittest.TestCase):
             del w.stopping[:]
             self.assertEqual("Updated to" in printer.slips[0], expected)
 
+    def test_version_is_saved_without_new_events(self):
+        with open(self.dir + "/state.json", "w") as f:
+            json.dump({"cursor": 3, "recent": SAMPLE["events"]}, f)      # from before 1.0.0
+        Site.events = SAMPLE["events"]                    # all printed already
+        printer = FakePrinter()
+        app = self.run_app(printer)
+        time.sleep(0.5)
+        w.stopping.append(True)
+        app.join(5)
+        self.assertEqual(len(printer.slips), 1)
+        self.assertNotIn("Updated to", printer.slips[0])
+        state = self.state()
+        self.assertEqual((state.version, state.cursor, state.recent),
+                         (w.VERSION, 3, SAMPLE["events"]))
+
 
 if __name__ == "__main__":
     unittest.main()
