@@ -1,0 +1,70 @@
+{
+ "events": [
+  {
+   "id": 1,
+   "at": "2030-01-02T16:42:00Z",
+   "type": "news",
+   "symbol": null,
+   "name": null,
+   "market": null,
+   "data": {
+    "level": "FLASH",
+    "headline": "Sample flash headline for testing",
+    "source": "Sample News",
+    "markets": []
+   }
+  },
+  {
+   "id": 2,
+   "at": "2030-01-02T16:43:00Z",
+   "type": "position_change",
+   "symbol": "ZZ",
+   "name": "SAMPLE MARKET",
+   "market": "FUTURES",
+   "contract": "H0",
+   "data": {
+    "from": "FLAT",
+    "to": "LONG",
+    "prior_days": 10
+   }
+  },
+  {
+   "id": 3,
+   "at": "2030-01-02T16:44:00Z",
+   "type": "news",
+   "symbol": null,
+   "name": null,
+   "market": null,
+   "data": {
+    "level": "NEWS",
+    "headline": "Sample headline that mentions a made-up market",
+    "source": "Sample News",
+    "markets": [
+     {
+      "name": "ZZ",
+      "position": "LONG"
+     }
+    ]
+   }
+  }
+ ],
+ "near": [
+  {
+   "symbol": "ZZ",
+   "name": "SAMPLE MARKET",
+   "market": "FUTURES",
+   "contract": "H0",
+   "distance_n": 0.1,
+   "trigger": "SELL STOP",
+   "level": "1234.50"
+  },
+  {
+   "symbol": "SMPL",
+   "name": "Sample Stock",
+   "market": "EQUITIES",
+   "distance_n": 0.3,
+   "trigger": "LONG ENTRY",
+   "level": "100.00"
+  }
+ ]
+}
