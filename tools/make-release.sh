@@ -12,7 +12,7 @@ VERSION=$(git show HEAD:app/VERSION)
 if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
     echo "Version $VERSION was already released. Raise app/VERSION first."; exit 1; fi
 
-git archive --format=zip -o twittertape.zip HEAD:app
+git -c core.autocrlf=false -c core.eol=lf archive --format=zip -o twittertape.zip HEAD:app
 openssl dgst -sha256 -sign "$KEY" -out twittertape.zip.sig twittertape.zip
 openssl dgst -sha256 -verify release.pub -signature twittertape.zip.sig twittertape.zip
 echo
