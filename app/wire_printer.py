@@ -288,8 +288,11 @@ def render(events, note=""):
     return s
 
 
-def render_near(items, now, as_of=None, within="0.5"):
-    """The button slip: every market close to a trigger, closest first in each class."""
+def render_near(items, now, as_of=None, within="0.5", missing=(), again="Tap again"):
+    """The button slip: every market close to a trigger, closest first in each class.
+
+    `missing` names the classes the site should have sent but hasn't loaded yet.
+    """
     s = Slip()
     s.line("CLOSE TO TRIGGER", bold=True, wide=True, tall=True)
     s.lr(now.strftime("%a %d %b %Y").upper(), now.strftime("%H:%M"), bold=True)
@@ -297,10 +300,16 @@ def render_near(items, now, as_of=None, within="0.5"):
     order = ["FUTURES", "EQUITIES", "CRYPTO"]
     for market in as_of if isinstance(as_of, dict) else ():
         groups[market] = []                               # checked, even if nothing is close
+    for market in missing:
+        groups[market] = None                             # not checked, so don't say "none"
     for it in items:
         groups.setdefault(it["market"], []).append(it)
     for market in sorted(groups, key=lambda m: (order.index(m) if m in order else 9, m)):
         s.line()
+        if groups[market] is None:
+            s.bar(market)
+            s.wrap("Not loaded yet. %s in 2 minutes." % again)
+            continue
         s.bar(market, str(len(groups[market])))
         try:                                              # say so when prices aren't fresh
             priced = local(as_of[market])
@@ -356,9 +365,11 @@ class Printer:
 # ---------- state ----------
 
 class State:
-    """The last printed ID and the newest items, kept across restarts."""
+    """The last printed ID, the newest items and the known markets, kept across restarts."""
 
     def __init__(self, path):
+        self.lock = threading.Lock()                      # the phone page also calls missing()
+        self.markets = self.saved_markets = {}            # name: when it went missing, or None
         self.path, self.cursor, self.recent, self.version = path, None, [], None
         self.told = None                                  # the update note that was printed
         try:
@@ -367,19 +378,39 @@ class State:
             self.cursor, self.recent = int(saved["cursor"]), list(saved.get("recent", []))
             self.version = saved.get("version")           # the version that ran last
             self.told = saved.get("told")
+            self.markets = self.saved_markets = dict(saved.get("markets") or {})
         except FileNotFoundError:
             pass
         except (ValueError, KeyError, TypeError) as err:
             log.warning("state file is damaged, starting from now: %r", err)
 
+    def missing(self, present):
+        """Which markets this printer usually gets but the site just left out.
+
+        A printer can be limited to some markets, and the site doesn't say which. So only a
+        market that has been sent before counts, until it has been gone for a week.
+        """
+        with self.lock:
+            now, known, gone = time.time(), dict(self.markets), []
+            known.update((m, None) for m in present)
+            for m in set(known) - set(present):
+                known[m] = known[m] or now
+                if now - known[m] > 7 * 86400:
+                    del known[m]
+                else:
+                    gone.append(m)
+            self.markets = known                          # the main loop saves it
+        return gone
+
     def save(self):
-        tmp = self.path + ".tmp"
+        tmp, markets = self.path + ".tmp", self.markets
         with open(tmp, "w") as f:
             json.dump({"cursor": self.cursor, "recent": self.recent, "version": VERSION,
-                       "told": self.told}, f)
+                       "told": self.told, "markets": markets}, f)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.path)
+        self.saved_markets = markets
 
 
 # ---------- site ----------
@@ -589,12 +620,15 @@ def poll(cfg, state, printer):
         state.save()                                      # only after printing
 
 
-def near_slip(cfg):
+def near_slip(cfg, state, again="Tap again"):
     """The list of what is close to a trigger, or None if the site can't give it."""
     try:
         body = get_json(cfg["near_url"], cfg["api_key"], within=cfg["near_within"])
-        return render_near(body["items"], datetime.now(), body.get("as_of"),
-                           cfg["near_within"])
+        items, as_of, missing = body["items"], body.get("as_of"), ()
+        if isinstance(as_of, dict):                       # it lists the markets that are loaded
+            present = {i["market"] for i in items} | {m for m in as_of if as_of[m]}
+            missing = set(state.missing(present)) | (set(as_of) - present)
+        return render_near(items, datetime.now(), as_of, cfg["near_within"], missing, again)
     except (BadKey, OSError, ValueError, KeyError, TypeError, AttributeError,
             http.client.HTTPException) as err:
         log.warning("the list of near triggers failed: %r", err)
@@ -607,7 +641,8 @@ def run(cfg, printer, state, config_path=None):
     if cfg.getboolean("web_page"):
         import wire_page
         page = wire_page.Page(cfg.getint("web_port"), jobs, state,
-                              lambda: render(state.recent[::-1]), lambda: near_slip(cfg))
+                              lambda: render(state.recent[::-1]),
+                              lambda: near_slip(cfg, state, "Reload this page"))
         page.has_key = bool(cfg["api_key"])
     panel = Panel(cfg.getint("button_pin"), cfg.getint("led_pin"), jobs)
     try:
@@ -651,6 +686,8 @@ def serve(cfg, printer, state, config_path, jobs, page, panel):
             panel.light(fails == 0, wait)
             health.write(fails == 0)
             pass_on_note(cfg, state, printer)
+            if state.markets != state.saved_markets and state.cursor is not None:
+                state.save()
             if page:
                 page.status, page.checked = status, datetime.now()
                 page.about = "Version %s. %s" % (VERSION, update_note(cfg["updates"]) or "")
@@ -660,7 +697,7 @@ def serve(cfg, printer, state, config_path, jobs, page, panel):
         except queue.Empty:
             continue
         if job == "near":
-            printer.print_slip(near_slip(cfg) or notice(
+            printer.print_slip(near_slip(cfg, state) or notice(
                 "NOT AVAILABLE", "Could not get the list from the site. Try again in a minute."))
         elif job == "code":
             printer.print_slip(notice("CODE FOR A NEW KEY", "Type this on the printer's page:",

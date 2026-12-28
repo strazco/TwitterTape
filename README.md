@@ -17,7 +17,8 @@ used here. The code is new and contains none of Adafruit's.
 
 - **Prints new events:** position changes, prices close to a trigger, big moves, headlines and
   recaps. It asks the site every 30 seconds and prints each event once.
-- **Button:** tap it for everything close to a trigger. Hold it for 3 seconds to shut down.
+- **Button:** tap it for everything close to a trigger. Hold it for 3 seconds to shut down. If the
+  site hasn't loaded a market that this printer usually gets, the slip says so.
 - **Light:** it swells at each check with the site, then fades until the next one. Blinking means
   the checks are failing. Off means the app isn't running.
 - **Phone page:** open `http://` and the Pi's address on your home network to see recent items or

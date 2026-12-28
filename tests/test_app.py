@@ -27,7 +27,7 @@ class FakePrinter:
 
 
 class Site(http.server.BaseHTTPRequestHandler):
-    events = []
+    events, near = [], {}
 
     def log_message(self, *args):
         pass
@@ -37,6 +37,8 @@ class Site(http.server.BaseHTTPRequestHandler):
         new = [e for e in self.events if after is not None and e["id"] > after]
         body = json.dumps({"events": new, "cursor": max([e["id"] for e in self.events] + [after or 0]),
                            "has_more": False}).encode()
+        if self.path.startswith("/near"):
+            body = json.dumps(self.near).encode()
         self.send_response(200 if self.headers.get("X-API-Key") == "made-up-key" else 401)
         self.end_headers()
         self.wfile.write(body)
@@ -51,7 +53,8 @@ class App(unittest.TestCase):
         ini = w.configparser.ConfigParser(interpolation=None)
         ini.read_dict({"wire": dict(w.DEFAULTS, api_key="made-up-key", health=self.dir + "/health",
                                     updates=self.dir + "/updates",
-                                    url="http://127.0.0.1:%d/events" % self.server.server_port)})
+                                    url="http://127.0.0.1:%d/events" % self.server.server_port,
+                                    near_url="http://127.0.0.1:%d/near" % self.server.server_port)})
         self.cfg = ini["wire"]
         del w.stopping[:]
 
@@ -162,6 +165,59 @@ class App(unittest.TestCase):
         state = self.state()
         self.assertEqual((state.version, state.cursor, state.recent),
                          (w.VERSION, 3, SAMPLE["events"]))
+
+    def near(self, state, *loaded, **kw):
+        """The button slip when the site has loaded these markets, with one future close."""
+        Site.near = {"items": [i for i in SAMPLE["near"] if i["market"] == "FUTURES"],
+                     "as_of": {m: "2030-01-02T16:44:00Z" for m in loaded}}
+        return "\n".join(op[0] for op in w.near_slip(self.cfg, state, **kw).ops)
+
+    def test_market_that_is_not_loaded_yet(self):
+        state = self.state()
+        state.cursor = 0
+        full = self.near(state, "FUTURES", "EQUITIES", "CRYPTO")
+        self.assertEqual((full.count("None within 0.5N"), full.count("Not loaded")), (2, 0))
+        state.save()
+        state = self.state()                              # it remembers after a restart
+        short = self.near(state, "FUTURES", "CRYPTO")
+        self.assertIn(" EQUITIES".ljust(32) + "\nNot loaded yet. Tap again in 2\nminutes.", short)
+        self.assertEqual((short.count("None within 0.5N"), short.count("Not loaded")), (1, 1))
+        self.assertIn("ZZ H0", short)
+        self.assertIn("Reload this page", self.near(state, "FUTURES", again="Reload this page"))
+        self.assertNotIn("Not loaded", self.near(state, "FUTURES", "EQUITIES", "CRYPTO"))
+
+    def test_printer_limited_to_futures(self):
+        state = self.state()
+        for _ in range(2):
+            slip = self.near(state, "FUTURES")
+            for text in ("Not loaded", "EQUITIES", "CRYPTO"):
+                self.assertNotIn(text, slip)
+
+    def test_market_gone_for_a_week_is_forgotten(self):
+        state = self.state()
+        state.markets = {"FUTURES": None, "EQUITIES": time.time() - 8 * 86400,
+                         "CRYPTO": time.time() - 6 * 86400}
+        slip = self.near(state, "FUTURES")
+        self.assertNotIn("EQUITIES", slip)
+        self.assertIn("CRYPTO", slip)
+
+    def test_market_sent_without_a_time(self):
+        state = self.state()
+        self.near(state, "FUTURES")
+        Site.near["as_of"]["EQUITIES"] = None
+        text = "\n".join(op[0] for op in w.near_slip(self.cfg, state).ops)
+        self.assertIn("Not loaded yet", text)
+        self.assertNotIn("None within", text)
+
+    def test_known_markets_are_saved_by_the_main_loop(self):
+        state = self.state()
+        self.near(state, "FUTURES", "EQUITIES")
+        app = threading.Thread(target=w.run, args=(self.cfg, FakePrinter(), state))
+        app.start()
+        time.sleep(0.5)
+        w.stopping.append(True)
+        app.join(5)
+        self.assertEqual(set(self.state().markets), {"FUTURES", "EQUITIES"})
 
 
 if __name__ == "__main__":
