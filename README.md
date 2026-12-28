@@ -15,8 +15,9 @@ used here. The code is new and contains none of Adafruit's.
 
 ## What it does
 
-- **Prints new events:** position changes, prices close to a trigger, big moves, headlines and
-  recaps. It asks the site every 30 seconds and prints each event once.
+- **Prints new events:** position changes, prices close to a trigger, big moves, headlines,
+  recaps and a morning list of the day's orders. It asks the site every 30 seconds and prints
+  each event once. Alerts lead with the order, such as `BUY @ 100.00`, and what it would change.
 - **Button:** tap it for everything close to a trigger. Hold it for 3 seconds to shut down. If the
   site hasn't loaded a market that this printer usually gets, the slip says so.
 - **Light:** it swells at each check with the site, then fades until the next one. Blinking means

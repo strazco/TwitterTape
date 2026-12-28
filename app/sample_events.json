@@ -25,7 +25,14 @@
    "data": {
     "from": "FLAT",
     "to": "LONG",
-    "prior_days": 10
+    "prior_days": 10,
+    "price": "1234.50",
+    "next": [
+     {
+      "trigger": "SELL STOP",
+      "level": "1200.25"
+     }
+    ]
    }
   },
   {
@@ -42,7 +49,81 @@
     "markets": [
      {
       "name": "ZZ",
-      "position": "LONG"
+      "position": "LONG",
+      "trigger": "SELL STOP",
+      "distance_n": 0.4
+     }
+    ],
+    "why": "Made-up reason why this matters"
+   }
+  },
+  {
+   "id": 4,
+   "at": "2030-01-02T16:45:00Z",
+   "type": "near_trigger",
+   "symbol": "ZZ",
+   "name": "SAMPLE MARKET",
+   "market": "FUTURES",
+   "contract": "H0",
+   "data": {
+    "distance_n": 0.04,
+    "trigger": "SELL STOP",
+    "level": "1200.25",
+    "last": "1201.00"
+   }
+  },
+  {
+   "id": 5,
+   "at": "2030-01-02T16:46:00Z",
+   "type": "big_move",
+   "symbol": "ZZ",
+   "name": "SAMPLE MARKET",
+   "market": "FUTURES",
+   "contract": "H0",
+   "data": {
+    "move_n": 2.1,
+    "direction": "DOWN",
+    "position": "LONG",
+    "last": "1201.00",
+    "next": [
+     {
+      "trigger": "SELL STOP",
+      "level": "1200.25"
+     }
+    ]
+   }
+  },
+  {
+   "id": 6,
+   "at": "2030-01-02T16:47:00Z",
+   "type": "order_sheet",
+   "symbol": null,
+   "name": null,
+   "market": null,
+   "data": {
+    "items": [
+     {
+      "symbol": "ZZ",
+      "name": "SAMPLE MARKET",
+      "market": "FUTURES",
+      "contract": "H0",
+      "trigger": "SELL STOP",
+      "level": "1200.25",
+      "distance_n": 0.3
+     },
+     {
+      "symbol": "SMPL",
+      "name": "Sample Stock",
+      "market": "EQUITIES",
+      "trigger": "LONG ENTRY",
+      "level": "100.00",
+      "distance_n": 0.1
+     }
+    ],
+    "calendar": [
+     {
+      "at": "2030-01-02T19:00:00Z",
+      "event": "Sample report"
      }
     ]
    }

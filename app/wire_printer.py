@@ -135,12 +135,31 @@ def local(at):
     return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S%z").astimezone()
 
 
+# What each trigger means: the order's side, then the position before and after it is hit.
+ORDERS = {"LONG ENTRY": ("BUY", "FLAT", "LONG"), "SHORT ENTRY": ("SELL", "FLAT", "SHORT"),
+          "BUY STOP": ("BUY", "SHORT", "FLAT"), "SELL STOP": ("SELL", "LONG", "FLAT")}
+TRADES = {("FLAT", "LONG"): "Bought to open", ("FLAT", "SHORT"): "Sold to open",
+          ("LONG", "FLAT"): "Sold to exit", ("SHORT", "FLAT"): "Bought to cover"}
+
+
 def show_position(s, ev, d):
     s.lr(title_of(ev), d["to"], bold=True, tall=True)
+    trade = TRADES.get((d["from"], d["to"]))
+    if trade and d.get("price"):
+        s.lr(trade, "@ " + price(d["price"], ev), bold=True)
     after = d.get("prior_days")
     s.lr("%s » %s" % (d["from"].lower(), d["to"]), "after %dd" % after if after else "")
-    if d.get("changed_on"):                               # delayed copy for public access
-        s.line("Changed on " + d["changed_on"])
+    if d.get("result_pct") is not None:
+        s.lr("Result", "%+.2f%%" % float(d["result_pct"]))
+    next_orders(s, ev, d)
+    if d.get("changed_on") and d["changed_on"] != local(ev["at"]).strftime("%Y-%m-%d"):
+        s.line("Changed on " + d["changed_on"])           # delayed copy for public access
+
+
+def next_orders(s, ev, d):
+    """The orders that now apply: the stop for a position, or both entries when flat."""
+    for order in d.get("next") or []:
+        s.lr("Next: " + order["trigger"].lower(), at_level(order, ev.get("symbol"), ev.get("market")))
 
 
 def contract(item):
@@ -177,41 +196,102 @@ def bond(price):
     return "%d-%02d%s" % (whole, eighths // 8, EIGHTHS[eighths % 8])
 
 
+def price(value, item, market=None):
+    """A price the way its market writes it."""
+    market = market or item.get("market")
+    if market == "EQUITIES":
+        return "%.2f" % float(value)
+    if market == "FUTURES" and item.get("symbol") in TREASURIES:
+        return bond(value)
+    return str(value)
+
+
 def at_level(item, symbol, market):
     """The price, or nothing for printers with public access, which are not sent it."""
     level = item.get("level")
-    if not level:
-        return ""
-    if market == "EQUITIES":
-        return "@ %.2f" % float(level)
-    if market == "FUTURES" and symbol in TREASURIES:
-        return "@ " + bond(level)
-    return "@ %s" % level
+    return "@ " + price(level, {"symbol": symbol}, market) if level else ""
+
+
+def in_n(distance):
+    """A distance in N. Very close ones get a second decimal, so 0.03N isn't shown as 0.0N."""
+    distance = float(distance)
+    return ("%.2fN" if abs(distance) < 0.095 else "%.1fN") % distance
+
+
+def gauge(distance):
+    full = int(round(max(0.0, min(1.0, 1 - float(distance))) * 8))
+    return "%s %s" % ("█" * full + "░" * (8 - full), in_n(distance))
 
 
 def near_lines(s, item, d, market):
-    """A market close to a trigger. The button list and live alerts share this layout."""
-    dist = float(d["distance_n"])
-    full = int(round(max(0.0, min(1.0, 1 - dist)) * 8))
-    s.lr(ticker(item), "%s %.1fN" % ("█" * full + "░" * (8 - full), dist), bold=True)
+    """A market close to a trigger, in the button list."""
+    s.lr(ticker(item), gauge(d["distance_n"]), bold=True)
     s.lr("  " + d["trigger"].capitalize(), at_level(d, item.get("symbol"), market))
 
 
 def show_near(s, ev, d):
-    near_lines(s, ev, d, ev.get("market"))
+    """A live alert: the order first, then how close it is and what it would do."""
+    side, before, after = ORDERS.get(d["trigger"].upper(), ("", "", ""))
+    s.lr(ticker(ev), (side + " " + at_level(d, ev.get("symbol"), ev.get("market"))).strip(),
+         bold=True, tall=True)
+    s.lr(d["trigger"].capitalize(), gauge(d["distance_n"]), bold=True)
+    if after:
+        s.lr("If hit", "%s » %s" % (before.lower(), after))
+    if d.get("last"):
+        s.lr("Last price", price(d["last"], ev))
+
+
+def order_rows(s, items):
+    """One line per order, closest first: "BUY  ES H7       7508.00   0.1N"."""
+    for title, opens in (("TO OPEN A POSITION", True), ("TO EXIT A POSITION", False)):
+        rows = [i for i in items if i["trigger"].upper().endswith("ENTRY") == opens]
+        if rows:
+            s.line(title, bold=True)
+        for i in sorted(rows, key=lambda i: float(i["distance_n"])):
+            side = ORDERS.get(i["trigger"].upper(), ("",))[0]
+            level = price(i["level"], i) if i.get("level") else ""
+            s.lr("%-4s %s" % (side, ticker(i)), "%s %6s" % (level, in_n(i["distance_n"])))
+
+
+def calendar(s, d):
+    if d.get("calendar"):
+        s.line("COMING UP", bold=True)
+    for c in d.get("calendar") or []:
+        s.line("%s %s" % (local(c["at"]).strftime("%a %H:%M"), c["event"]))
+
+
+def show_orders(s, ev, d):
+    """Before the open: every order that could be hit today."""
+    items = d["items"]
+    if items:
+        order_rows(s, items)
+    else:
+        s.line("No orders are close today.")
+    calendar(s, d)
 
 
 def show_move(s, ev, d):
-    sign = "-" if d.get("direction") == "DOWN" else "+"
-    s.lr(ticker(ev), "%s%.1fN" % (sign, float(d["move_n"])), bold=True, wide=True, tall=True)
+    up = d.get("direction") != "DOWN"
+    s.lr(ticker(ev), "%s%.1fN" % ("+" if up else "-", float(d["move_n"])),
+         bold=True, wide=True, tall=True)
     s.lr(ev["name"].capitalize(), "model " + d["position"])
+    if d["position"] in ("LONG", "SHORT"):
+        s.line("Moving with the position" if up == (d["position"] == "LONG")
+               else "Moving AGAINST the position")
+    if d.get("last"):
+        s.lr("Last price", price(d["last"], ev))
+    next_orders(s, ev, d)
 
 
 def show_news(s, ev, d):
     s.wrap(d["headline"].upper(), bold=True, tall=d.get("level") == "FLASH")
     s.lr(d["source"], "")
+    if d.get("why"):
+        s.wrap(d["why"])
     for m in (d.get("markets") or [])[:3]:
         s.lr("  » " + ticker(m), "model " + m["position"])
+        if m.get("trigger") and m.get("distance_n") is not None:
+            s.lr("    " + m["trigger"].capitalize(), in_n(m["distance_n"]) + " away")
 
 
 def show_daily(s, ev, d):
@@ -242,17 +322,21 @@ def show_recap(s, ev, d):
         s.lr(n["label"], n["value"], ".")
     if not d.get("new"):
         s.line("Nothing new")
+    if d.get("near"):
+        order_rows(s, d["near"])
     if d.get("most_active"):
         s.line("MOST ACTIVE", bold=True)
         s.lr(d["most_active"]["name"].capitalize(),
              "%.1fN" % float(d["most_active"]["move_n"]), ".")
     show_daily(s, ev, d)
+    calendar(s, d)
 
 
 KINDS = {
     "recap": ("TREND MINUTE", show_recap),
     "position_change": ("POSITION CHANGE", show_position),
     "near_trigger": ("NEAR A TRIGGER", show_near),
+    "order_sheet": ("TODAY'S ORDERS", show_orders),
     "big_move": ("BIG MOVE", show_move),
     "news": ("NEWS WIRE", show_news),
     "daily_read": ("DAILY READ", show_daily),
@@ -274,6 +358,8 @@ def render(events, note=""):
             title = "*** FLASH ***"
         body = Slip()
         try:
+            if ev["type"] == "near_trigger" and float(d["distance_n"]) <= 0.1:
+                title = "ABOUT TO TRIGGER"
             when = local(ev["at"]).strftime("%m/%d %H:%M")
             show(body, ev, d)
         except (KeyError, TypeError, ValueError, AttributeError) as err:
