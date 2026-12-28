@@ -145,15 +145,30 @@ TRADES = {("FLAT", "LONG"): "Bought to open", ("FLAT", "SHORT"): "Sold to open",
 def show_position(s, ev, d):
     s.lr(title_of(ev), d["to"], bold=True, tall=True)
     trade = TRADES.get((d["from"], d["to"]))
-    if trade and d.get("price"):
-        s.lr(trade, "@ " + price(d["price"], ev), bold=True)
+    if trade and (d.get("price") or amount(d)):
+        done = "%s %s" % (trade.split()[0], units(ev, d)) if amount(d) else trade
+        s.lr(done, "@ " + price(d["price"], ev) if d.get("price") else "", bold=True)
     after = d.get("prior_days")
     s.lr("%s » %s" % (d["from"].lower(), d["to"]), "after %dd" % after if after else "")
+    if d.get("entry_price"):
+        s.lr("Entry was", "@ " + price(d["entry_price"], ev))
     if d.get("result_pct") is not None:
         s.lr("Result", "%+.2f%%" % float(d["result_pct"]))
     next_orders(s, ev, d)
     if d.get("changed_on") and d["changed_on"] != local(ev["at"]).strftime("%Y-%m-%d"):
         s.line("Changed on " + d["changed_on"])           # delayed copy for public access
+
+
+def amount(d):
+    """The quantity as text, such as "12", or nothing if the site didn't send one."""
+    quantity = abs(float(d.get("quantity") or 0))
+    return ("%.4f" % quantity).rstrip("0").rstrip(".") if quantity else ""
+
+
+def units(ev, d):
+    """The quantity with its unit: "12 contracts"."""
+    unit = {"FUTURES": "contract", "EQUITIES": "share"}.get(ev.get("market"), "unit")
+    return "%s %s%s" % (amount(d), unit, "" if amount(d) == "1" else "s")
 
 
 def next_orders(s, ev, d):
@@ -232,8 +247,8 @@ def near_lines(s, item, d, market):
 def show_near(s, ev, d):
     """A live alert: the order first, then how close it is and what it would do."""
     side, before, after = ORDERS.get(d["trigger"].upper(), ("", "", ""))
-    s.lr(ticker(ev), (side + " " + at_level(d, ev.get("symbol"), ev.get("market"))).strip(),
-         bold=True, tall=True)
+    order = [side, amount(d), at_level(d, ev.get("symbol"), ev.get("market"))]
+    s.lr(ticker(ev), " ".join(part for part in order if part), bold=True, tall=True)
     s.lr(d["trigger"].capitalize(), gauge(d["distance_n"]), bold=True)
     if after:
         s.lr("If hit", "%s » %s" % (before.lower(), after))
@@ -242,7 +257,8 @@ def show_near(s, ev, d):
 
 
 def order_rows(s, items):
-    """One line per order, closest first: "BUY  ES H7       7508.00   0.1N"."""
+    """One line per order, closest first: "BUY  12 ES H7    7508.00   0.1N"."""
+    wide = max([len(amount(i)) for i in items] + [0])
     for title, opens in (("TO OPEN A POSITION", True), ("TO EXIT A POSITION", False)):
         rows = [i for i in items if i["trigger"].upper().endswith("ENTRY") == opens]
         if rows:
@@ -250,7 +266,8 @@ def order_rows(s, items):
         for i in sorted(rows, key=lambda i: float(i["distance_n"])):
             side = ORDERS.get(i["trigger"].upper(), ("",))[0]
             level = price(i["level"], i) if i.get("level") else ""
-            s.lr("%-4s %s" % (side, ticker(i)), "%s %6s" % (level, in_n(i["distance_n"])))
+            count = amount(i).rjust(wide) + " " if wide else ""
+            s.lr("%-4s %s%s" % (side, count, ticker(i)), "%s %6s" % (level, in_n(i["distance_n"])))
 
 
 def calendar(s, d):

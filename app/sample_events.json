@@ -32,7 +32,8 @@
       "trigger": "SELL STOP",
       "level": "1200.25"
      }
-    ]
+    ],
+    "quantity": 5
    }
   },
   {
@@ -69,7 +70,8 @@
     "distance_n": 0.04,
     "trigger": "SELL STOP",
     "level": "1200.25",
-    "last": "1201.00"
+    "last": "1201.00",
+    "quantity": 5
    }
   },
   {
@@ -109,7 +111,8 @@
       "contract": "H0",
       "trigger": "SELL STOP",
       "level": "1200.25",
-      "distance_n": 0.3
+      "distance_n": 0.3,
+      "quantity": 5
      },
      {
       "symbol": "SMPL",
@@ -117,7 +120,8 @@
       "market": "EQUITIES",
       "trigger": "LONG ENTRY",
       "level": "100.00",
-      "distance_n": 0.1
+      "distance_n": 0.1,
+      "quantity": 5
      }
     ],
     "calendar": [
