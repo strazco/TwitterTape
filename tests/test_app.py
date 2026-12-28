@@ -119,6 +119,30 @@ class App(unittest.TestCase):
                          ["Sold to exit @ 99.5", "long » FLAT after 6d", "Result -1.23%",
                           "Next: long entry @ 120.5", "Next: short entry", "Changed on 2029-12-26"])
 
+    def test_trade_shows_quantity_and_price(self):
+        for before, after, market, quantity, text in (
+                ("FLAT", "LONG", "FUTURES", 12, "Bought 12 contracts @ 99.50"),
+                ("LONG", "FLAT", "FUTURES", 1, "Sold 1 contract @ 99.50"),
+                ("FLAT", "SHORT", "EQUITIES", -1250, "Sold 1250 shares @ 99.50"),
+                ("SHORT", "FLAT", "CRYPTO", "0.250", "Bought 0.25 units @ 99.50"),
+                ("LONG", "FLAT", "FUTURES", 0, "Sold to exit @ 99.50"),
+                ("LONG", "FLAT", "FUTURES", None, "Sold to exit @ 99.50")):
+            lines = self.slip("position_change", {"from": before, "to": after, "quantity": quantity,
+                                                  "price": "99.50"}, market=market)
+            self.assertEqual(lines[2], text)
+        lines = self.slip("position_change", {"from": "LONG", "to": "FLAT", "quantity": 100,
+                                              "entry_price": "90.25"})
+        self.assertEqual(lines[2:], ["Sold 100 contracts", "long » FLAT", "Entry was @ 90.25"])
+
+    def test_orders_show_quantity(self):
+        data = {"trigger": "BUY STOP", "distance_n": 0.2, "level": "7508.00", "quantity": 12}
+        self.assertEqual(self.slip("near_trigger", data)[1], "ZZ H0 BUY 12 @ 7508.00")
+        items = [dict(SAMPLE["near"][0], quantity=5), dict(SAMPLE["near"][1], quantity=250),
+                 dict(SAMPLE["near"][1], symbol="BTCUSD", market="CRYPTO", level="123456.78")]
+        lines = self.slip("order_sheet", {"items": items})
+        for text in ("BUY 250 SMPL 100.00 0.3N", "BUY BTCUSD 123456.78 0.3N", "SELL 5 ZZ H0 1234.50 0.1N"):
+            self.assertIn(text, lines)
+
     def test_big_move_says_which_way(self):
         for direction, position, text in (("UP", "LONG", "with"), ("DOWN", "SHORT", "with"),
                                           ("UP", "SHORT", "AGAINST"), ("DOWN", "LONG", "AGAINST")):
