@@ -163,6 +163,20 @@ class App(unittest.TestCase):
                             ("104-295", "104-29+"), ("101-186", "101-186")):
             self.assertEqual(w.bond(price), text)
 
+    def test_heat_is_sent_after_every_reset(self):
+        for heat, command in (("7, 160, 2", b"\x1b7\x07\xa0\x02"), ("", b""), ("dark", b""),
+                              ("7, 160", b""), ("7, 300, 2", b""), ("7, 0, 2", b"")):
+            path = self.dir + "/slip.bin"
+            printer = w.Printer(path, heat=heat)
+            for _ in range(2):
+                printer.print_slip(w.notice("TEST", "Line"))
+            os.close(printer.fd)
+            with open(path, "rb") as f:
+                sent = f.read()
+            self.assertEqual(sent.count(printer.RESET + command), 2)
+            self.assertEqual(sent.count(b"\x1b7"), 2 if command else 0)
+            self.assertEqual(printer.slower, 3 if command else 1)
+
     def test_light_is_never_off_while_running(self):
         for cycle in ((), (100, 130), (100, None)):
             levels = [w.power(100 + t / 20, *cycle) for t in range(4000)]
