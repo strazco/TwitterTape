@@ -40,6 +40,11 @@ connection and 19200 baud, but it hasn't been tested with this app. Check that i
 
 You can change these in `/etc/wire-printer.ini` with `device`, `baud`, `button_pin` and `led_pin`.
 
+If slips print too faint, set `heat` there to three numbers, such as `heat = 7, 160, 2`: dots heated
+at once (in eights, less one), heating time and rest time (both in units of 10 microseconds). These
+are the values of the printer's `ESC 7` command. More heat needs a stronger power supply and prints
+more slowly. Without this setting, the printer keeps its own.
+
 ## Install
 
 On a Raspberry Pi that is already online:

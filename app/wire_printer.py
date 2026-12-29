@@ -432,12 +432,33 @@ def render_near(items, now, as_of=None, within="0.5", missing=(), again="Tap aga
 
 # ---------- printer ----------
 
+def heat_setting(text):
+    """The printer's heat command and how much longer to allow per line, from "7, 160, 2".
+
+    The numbers are those of ESC 7: dots heated at once (in eights, less one), heating time
+    and the rest between heats (both in 10 microseconds). Empty keeps the printer's own.
+    """
+    if not text.strip():
+        return b"", 1
+    try:
+        dots, burn, rest = [int(n) for n in text.split(",")]
+        if burn < 3:
+            raise ValueError("the heating time is too short")
+        # 80 is the usual time. A solid black line at 160 takes 0.23 s to heat, and the wait per
+        # line must cover that, or a long slip overruns the printer's memory.
+        return b"\x1b7" + bytes([dots, burn, rest]), max(1, (burn - 40) / 40)
+    except ValueError as err:
+        log.warning("the heat setting %r is ignored: %s", text, err)
+        return b"", 1
+
+
 class Printer:
     RESET = b"\x1b@\x1c.\x1bt\x00"                        # reset, no Chinese mode, CP437
     FINISH = b"\x1b!\x00\x1dB\x00\x1ba\x00\n\n\n"
 
-    def __init__(self, path, baud=19200):
+    def __init__(self, path, baud=19200, heat=""):
         self.path, self.serial = path, path.startswith("/dev/")
+        self.heat, self.slower = heat_setting(heat)
         self.fd = os.open(path, os.O_WRONLY | os.O_NOCTTY
                           | (0 if self.serial else os.O_CREAT | os.O_TRUNC), 0o644)
         if self.serial:
@@ -459,9 +480,12 @@ class Printer:
             return
         self.write(self.RESET)
         time.sleep(0.3 if self.serial else 0)
+        if self.heat:                                     # every time: a reset may clear it
+            self.write(self.heat)
+            time.sleep(0.1 if self.serial else 0)
         for data, pause in slip.encode():
             self.write(data)
-            time.sleep(pause if self.serial else 0)
+            time.sleep(pause * self.slower if self.serial else 0)
         self.write(self.FINISH)
 
 
@@ -818,7 +842,7 @@ def serve(cfg, printer, state, config_path, jobs, page, panel):
 
 DEFAULTS = {"url": "https://40in20out.com/api/wire/events", "api_key": "",
             "near_url": "https://40in20out.com/api/wire/near", "near_within": "0.5", "poll_seconds": "30",
-            "device": "/dev/serial0", "baud": "19200", "button_pin": "23", "led_pin": "18",
+            "device": "/dev/serial0", "baud": "19200", "heat": "", "button_pin": "23", "led_pin": "18",
             "state": "/var/lib/wire-printer/state.json", "health": "/run/wire-printer.json",
             "updates": "/var/lib/wire-printer/update.json", "wifi_setup": "no",
             "web_page": "no", "web_port": "80", "auto_update": "yes"}
@@ -835,7 +859,7 @@ def main():
     ini.read_dict({"wire": DEFAULTS})
     ini.read(args.config)
     cfg = ini["wire"]
-    printer = Printer(args.out or cfg["device"], cfg.getint("baud"))
+    printer = Printer(args.out or cfg["device"], cfg.getint("baud"), cfg["heat"])
     if args.demo:
         with open(args.demo, encoding="utf-8") as f:
             demo = json.load(f)
